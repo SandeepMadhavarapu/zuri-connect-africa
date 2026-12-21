@@ -1,5 +1,24 @@
 # Zuri Connect Africa
 
+<!-- atlas:overview -->
+![Request / server decision / ledger](docs/overview-flow.svg)
+
+[**Project guide ↗**](https://sandeepmadhavarapu.github.io/SandeepMadhavarapu/atlas/#0/11) · [Evidence](README.md) · [Other projects](https://sandeepmadhavarapu.github.io/SandeepMadhavarapu/atlas/)
+
+<details>
+<summary>Model a mobile-money transaction from request to receipt.</summary>
+
+Server-side payment decisions and ledger records separate the interface from transaction state.
+
+**Evidence** — The repository documents the payment flow and server responsibilities.
+
+**Limits** — Treat this as a prototype. Use synthetic data.
+
+**Try it** — Follow the repository setup and inspect the documented payment flow.
+
+</details>
+<!-- /atlas:overview -->
+
 > A production-oriented M-PESA-style mobile money platform — server-authoritative payments, a cryptographically tamper-evident ledger, biometric authentication, graph-based fraud detection, and multi-provider AI orchestration.
 
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
