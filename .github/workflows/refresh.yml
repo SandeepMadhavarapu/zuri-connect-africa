@@ -1,0 +1,53 @@
+name: Verify dependency refresh
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: |
+          cd .
+          npm audit --json > /tmp/before.json || test "$?" = 1
+          npm update --package-lock-only --ignore-scripts
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || test "$?" = 1
+          npm audit --json > /tmp/after.json || test "$?" = 1
+          node -e "for(const k of ['before','after']){let a=require('/tmp/'+k+'.json');console.log(k,JSON.stringify(a.metadata.vulnerabilities));for(let [n,v] of Object.entries(a.vulnerabilities))console.log('AUD',n,v.severity,v.range,JSON.stringify(v.fixAvailable))}"
+          npm ci
+          npm run lint && npm run test:ci && npm run build
+          npm audit --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifests
+          path: |
+            package.json
+            package-lock.json
+  apply:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: manifests
+          path: .
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package*.json
+          git diff --cached --quiet || (git commit -m 'Refresh dependencies after tests and audit' && git push)
