@@ -149,21 +149,21 @@ describe('AI and PIN forgery resistance', () => {
   });
 });
 
+const mocks = vi.hoisted(() => ({
+  invokeEdgeFunction: vi.fn(),
+  getSession: vi.fn(),
+}));
+
+vi.mock('@/api/client.js', () => ({
+  invokeEdgeFunction: mocks.invokeEdgeFunction,
+}));
+vi.mock('@/lib/supabase/client.js', () => ({
+  getSupabaseBrowserClient: vi.fn(() => ({
+    auth: { getSession: mocks.getSession },
+  })),
+}));
+
 describe('enrollPinOnServer', () => {
-  const mocks = vi.hoisted(() => ({
-    invokeEdgeFunction: vi.fn(),
-    getSession: vi.fn(),
-  }));
-
-  vi.mock('@/api/client.js', () => ({
-    invokeEdgeFunction: mocks.invokeEdgeFunction,
-  }));
-  vi.mock('@/lib/supabase/client.js', () => ({
-    getSupabaseBrowserClient: vi.fn(() => ({
-      auth: { getSession: mocks.getSession },
-    })),
-  }));
-
   it('calls set-pin with raw PIN but never pin_hash column writes', async () => {
     mocks.getSession.mockResolvedValue({
       data: { session: { access_token: 'jwt-pin' } },

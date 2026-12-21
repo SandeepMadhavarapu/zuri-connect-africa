@@ -1,4 +1,5 @@
 name: Verify dependency refresh
+# Validate module-scope mocks with the new runner.
 on:
   workflow_dispatch:
   push:
