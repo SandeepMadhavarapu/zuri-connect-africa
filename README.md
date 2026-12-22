@@ -26,7 +26,7 @@ Server-side payment decisions and ledger records separate the interface from tra
 ![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?logo=supabase&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
 ![Tests](https://img.shields.io/badge/Tests-Vitest%20%2B%20Playwright-green)
-![License](https://img.shields.io/badge/License-MIT-blue)
+![License](https://img.shields.io/badge/License-All_Rights_Reserved-red)
 ![CI](https://github.com/SandeepMadhavarapu/zuri-connect-africa/actions/workflows/ci.yml/badge.svg)
 
 ---
@@ -181,7 +181,7 @@ A green check on `main` means lint, tests, and build all pass in a clean environ
 
 ## License
 
-MIT
+Copyright (c) 2026 Sandeep Madhavarapu. All Rights Reserved. This is not open source: viewing is welcome, but any other use needs written permission. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
