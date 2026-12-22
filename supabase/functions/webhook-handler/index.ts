@@ -416,7 +416,13 @@ Deno.serve(async (req) => {
     };
 
     const postDoubleEntry = async (args: Record<string, unknown>) => {
-      const { data, error } = await supabaseAdmin.rpc('post_double_entry', args);
+      // Balances are computed in the database under a lock. Sending an expected
+      // balance would turn a harmless race into a LEDGER_RACE error, and M-PESA's
+      // retry would then be dropped as a duplicate. The key must stay present.
+      const { data, error } = await supabaseAdmin.rpc('post_double_entry', {
+        ...args,
+        p_expect_debit_balance_before: null,
+      });
       if (error) throw new Error(error.message);
       return data;
     };
