@@ -46,6 +46,44 @@ AS $$
   )::TEXT, 'UTF8'), 'sha256'), 'hex');
 $$;
 
+-- ── 1b. Latest balance, in constant time ─────────────────────────────────────
+-- Reads one index row, so a till with a million entries costs the same as a new
+-- wallet. The fallback only runs for accounts with no chained rows yet.
+
+CREATE INDEX IF NOT EXISTS idx_ledger_entries_account_latest
+  ON public.ledger_entries (account_id, chain_index DESC)
+  WHERE chain_index IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.latest_ledger_balance(p_account_id UUID, p_phone TEXT)
+RETURNS NUMERIC
+LANGUAGE plpgsql
+VOLATILE  -- must see rows committed while the caller waited for the lock
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_balance NUMERIC;
+BEGIN
+  SELECT l.balance_after INTO v_balance
+  FROM public.ledger_entries l
+  WHERE l.account_id = p_account_id AND l.chain_index IS NOT NULL
+  ORDER BY l.chain_index DESC
+  LIMIT 1;
+  IF FOUND THEN RETURN v_balance; END IF;
+
+  SELECT l.balance_after INTO v_balance
+  FROM public.ledger_entries l
+  WHERE l.account_id = p_account_id
+     OR (l.account_id IS NULL AND l.account_phone = p_phone)
+  ORDER BY l.created_at DESC, l.id DESC
+  LIMIT 1;
+  RETURN COALESCE(v_balance, 0);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.latest_ledger_balance(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 -- ── 2. Append one leg. Caller must hold the chain-head lock. ────────────────
 
 CREATE OR REPLACE FUNCTION public.append_ledger_leg(
@@ -83,13 +121,7 @@ BEGIN
   -- Taken after the lock so created_at order always matches chain order.
   e.created_at      := GREATEST(clock_timestamp(), p_not_before + interval '1 microsecond');
 
-  SELECT l.balance_after INTO e.balance_before
-  FROM public.ledger_entries l
-  WHERE l.account_id = p_account_id
-     OR (l.account_id IS NULL AND l.account_phone = e.account_phone)
-  ORDER BY l.chain_index DESC NULLS LAST, l.created_at DESC, l.id DESC
-  LIMIT 1;
-  e.balance_before := COALESCE(e.balance_before, 0);
+  e.balance_before := public.latest_ledger_balance(p_account_id, e.account_phone);
 
   IF p_entry_type = 'debit' THEN
     e.debit_account_id := p_account_id;
@@ -188,12 +220,7 @@ BEGIN
 
   IF v_debit_row.id IS NULL AND v_credit_row.id IS NULL THEN
     IF p_expect_debit_balance_before IS NOT NULL THEN
-      SELECT COALESCE((
-        SELECT l.balance_after FROM public.ledger_entries l
-        WHERE l.account_id = v_debit_acc
-           OR (l.account_id IS NULL AND l.account_phone = p_debit->>'account_phone')
-        ORDER BY l.chain_index DESC NULLS LAST, l.created_at DESC, l.id DESC
-        LIMIT 1), 0) INTO v_balance;
+      v_balance := public.latest_ledger_balance(v_debit_acc, p_debit->>'account_phone');
       IF v_balance <> p_expect_debit_balance_before THEN
         RAISE EXCEPTION
           'LEDGER_RACE: balance changed. Expected % but found %. Retry the transaction.',
@@ -260,8 +287,9 @@ BEGIN
     RAISE EXCEPTION 'verify_ledger_chain is service_role only';
   END IF;
 
-  -- Blocks new posts while running, so head and rows are read consistently.
-  SELECT * INTO v_head FROM public.ledger_chain_heads WHERE chain_scope = v_scope FOR SHARE;
+  -- Read the head first and check only up to it. Payments posted while this runs
+  -- are left for the next check, so nothing has to be locked.
+  SELECT * INTO v_head FROM public.ledger_chain_heads WHERE chain_scope = v_scope;
 
   SELECT count(*) INTO v_skipped FROM public.ledger_entries
   WHERE (p_chain_scope IS NULL OR chain_scope = v_scope)
@@ -269,7 +297,7 @@ BEGIN
 
   FOR v_row IN
     SELECT * FROM public.ledger_entries
-    WHERE chain_scope = v_scope AND chain_index IS NOT NULL
+    WHERE chain_scope = v_scope AND chain_index <= COALESCE(v_head.last_chain_index, 0)
     ORDER BY chain_index, created_at, id
   LOOP
     v_expected := NULL; v_actual := NULL; v_reason := NULL;
@@ -316,7 +344,12 @@ BEGIN
   END LOOP;
 
   IF COALESCE(v_head.last_chain_index, 0) <> v_checked
-     OR COALESCE(v_head.last_entry_hash, v_genesis) <> v_prev THEN
+     OR COALESCE(v_head.last_entry_hash, v_genesis) <> v_prev
+     -- One statement, one snapshot: no row may sit beyond the current head.
+     OR EXISTS (SELECT 1 FROM public.ledger_entries e
+                WHERE e.chain_scope = v_scope AND e.chain_index > COALESCE((
+                  SELECT h.last_chain_index FROM public.ledger_chain_heads h
+                  WHERE h.chain_scope = v_scope), 0)) THEN
     RETURN jsonb_build_object('ok', false, 'broken_at_entry_id', NULL,
       'reason', 'chain_head_mismatch', 'expected_hash', v_head.last_entry_hash,
       'actual_hash', v_prev, 'expected_index', v_head.last_chain_index,
@@ -324,7 +357,7 @@ BEGIN
   END IF;
 
   SELECT transaction_ref INTO v_ref FROM public.ledger_entries
-  WHERE chain_scope = v_scope AND hash_version = 2
+  WHERE chain_scope = v_scope AND hash_version = 2 AND chain_index <= v_checked
   GROUP BY transaction_ref
   HAVING count(*) <> 2
       OR sum(CASE entry_type WHEN 'debit' THEN amount ELSE -amount END) <> 0
